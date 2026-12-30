@@ -3483,13 +3483,21 @@ impl<'a> Lw<'a> {
             }
             HStmtKind::If(branches, else_b) => {
                 // A condition that folds (a specialisation's bounds) drops
-                // its branch, or the branches after it.
+                // its branch, or the branches after it, but not the drivers
+                // of the signals they assign (§14.7.2).
                 let mut out = String::new();
                 let mut n = 0;
                 let mut taken = false;
                 for (c, body) in branches {
+                    if taken {
+                        self.unlowered_drivers(body);
+                        continue;
+                    }
                     let cv = match self.static_cond(c) {
-                        Some(false) => continue,
+                        Some(false) => {
+                            self.unlowered_drivers(body);
+                            continue;
+                        }
                         Some(true) => "1".to_string(),
                         None => self.ex(c),
                     };
@@ -3502,19 +3510,17 @@ impl<'a> Lw<'a> {
                     );
                     out.push_str(&self.stmts(body, ind + 2));
                     n += 1;
-                    if cv == "1" {
-                        taken = true;
-                        break;
-                    }
+                    taken = cv == "1";
                 }
-                if let Some(e) = else_b
-                    && !taken
-                {
-                    if n == 0 {
+                if let Some(e) = else_b {
+                    if taken {
+                        self.unlowered_drivers(e);
+                    } else if n == 0 {
                         return self.stmts(e, ind);
+                    } else {
+                        let _ = writeln!(out, "{}end else begin", pad);
+                        out.push_str(&self.stmts(e, ind + 2));
                     }
-                    let _ = writeln!(out, "{}end else begin", pad);
-                    out.push_str(&self.stmts(e, ind + 2));
                 }
                 if n > 0 {
                     let _ = writeln!(out, "{}end", pad);

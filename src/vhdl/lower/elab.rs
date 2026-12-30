@@ -100,6 +100,16 @@ pub(super) struct PartActivity {
     pub loc: Loc,
 }
 
+/// The offset of `n` elements from index `left` in an array of bounds
+/// `bnd`; `None` when there are none or they are not all inside it.
+fn static_offset(left: i64, n: i64, bnd: super::packed::Bounds) -> Option<i64> {
+    let off = match bnd.1 {
+        Dir::To => left.checked_sub(bnd.0)?,
+        Dir::Downto => bnd.0.checked_sub(left)?,
+    };
+    (n > 0 && off >= 0 && off.checked_add(n)? <= super::packed::bounds_len(bnd)).then_some(off)
+}
+
 /// The elements a driver covers.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Cov {
@@ -2177,15 +2187,7 @@ impl<'a> Lw<'a> {
         {
             self.queued_drivers.insert((sig, p));
         }
-        // A driver of an out port starts with the port's default value
-        // (§6.5.2, §14.7.2).
-        if let HExprKind::Obj(o) = &target.kind
-            && matches!(self.d.objects[*o].kind, ObjKind::Port(_))
-            && self.d.objects[*o].init.is_some()
-            && let Some(dr) = self.drivers.get_mut(&(sig, p))
-        {
-            dr.init.get_or_insert((*o, self.inst));
-        }
+        self.driver_port_init(target, sig, p);
         let mut out = String::new();
         let transport = matches!(delay, Some(HDelay::Transport));
         let reject = match delay {
@@ -2294,6 +2296,174 @@ impl<'a> Lw<'a> {
             }
         }
         out
+    }
+
+    /// A driver of an out port starts with the port's default value
+    /// (§6.5.2, §14.7.2).
+    fn driver_port_init(&mut self, target: &HExpr, sig: usize, p: usize) {
+        if let HExprKind::Obj(o) = &target.kind
+            && matches!(self.d.objects[*o].kind, ObjKind::Port(_))
+            && self.d.objects[*o].init.is_some()
+            && let Some(dr) = self.drivers.get_mut(&(sig, p))
+        {
+            dr.init.get_or_insert((*o, self.inst));
+        }
+    }
+
+    /// The drivers of statements that are not lowered because a condition
+    /// folds: a process has a driver for every signal it assigns, whether
+    /// or not the assignment is ever executed (§14.7.2). Nothing is
+    /// emitted: such statements may not even be lowerable.
+    pub(super) fn unlowered_drivers(&mut self, stmts: &[HStmt]) {
+        if let Some(p) = self.cur_proc {
+            self.collect_drivers(stmts, p, &mut BTreeSet::new());
+        }
+    }
+
+    /// `seen` holds the procedure calls already followed, by procedure,
+    /// instance and signal actuals: procedures may be recursive.
+    fn collect_drivers(&mut self, stmts: &[HStmt], p: usize, seen: &mut BTreeSet<String>) {
+        for s in stmts {
+            match &s.kind {
+                HStmtKind::SignalAssign { target, .. } => {
+                    let Some((sig, path)) = self.static_target(target) else {
+                        continue;
+                    };
+                    if path.is_empty() {
+                        self.add_driver(sig, p, Cov::All, false);
+                    } else {
+                        let cov = self.path_cov(self.sigs[sig].ty, &path);
+                        if matches!(&cov, Cov::Set(leaves) if leaves.is_empty()) {
+                            continue;
+                        }
+                        self.add_driver(sig, p, cov, true);
+                    }
+                    self.driver_port_init(target, sig, p);
+                }
+                HStmtKind::If(branches, else_b) => {
+                    for (_, body) in branches {
+                        self.collect_drivers(body, p, seen);
+                    }
+                    if let Some(body) = else_b {
+                        self.collect_drivers(body, p, seen);
+                    }
+                }
+                HStmtKind::Case { alts, .. } => {
+                    for (_, body) in alts {
+                        self.collect_drivers(body, p, seen);
+                    }
+                }
+                HStmtKind::Loop { body, .. } => self.collect_drivers(body, p, seen),
+                HStmtKind::Call(sub, args) => self.collect_call_drivers(*sub, args, p, seen),
+                _ => {}
+            }
+        }
+    }
+
+    /// The drivers a call of procedure `sub` gives process `p`, with the
+    /// signal parameters bound to the actuals as in `spec_call`.
+    fn collect_call_drivers(
+        &mut self,
+        sub: SubId,
+        args: &[HExpr],
+        p: usize,
+        seen: &mut BTreeSet<String>,
+    ) {
+        let d = self.d;
+        let info = &d.subprograms[sub];
+        let Some(body) = &info.body else { return };
+        let inst = if self.in_package(sub) { 0 } else { self.inst };
+        let mut binds = Vec::new();
+        for (param, x) in info.params.iter().zip(args) {
+            if matches!(d.objects[*param].kind, ObjKind::Param(ObjClass::Signal, _)) {
+                let Some(r) = self.actual_ref(self.inst, x) else { return };
+                binds.push((*param, r));
+            }
+        }
+        if !seen.insert(format!("{sub}|{inst}|{binds:?}")) {
+            return;
+        }
+        let saved_inst = std::mem::replace(&mut self.inst, inst);
+        let saved: Vec<_> = binds
+            .into_iter()
+            .map(|(o, r)| (o, self.sig_map.insert((inst, o), r)))
+            .collect();
+        self.collect_drivers(&body.stmts, p, seen);
+        for (o, old) in saved {
+            match old {
+                Some(r) => self.sig_map.insert((inst, o), r),
+                None => self.sig_map.remove(&(inst, o)),
+            };
+        }
+        self.inst = saved_inst;
+    }
+
+    /// `target_path` without lowering the offsets, for driver coverage
+    /// only: a step not known statically has no value. `None` also for a
+    /// part outside its array (`s(i - 1)` in the untaken branch of
+    /// `if i > 0`) and for a null slice: neither has a driver.
+    fn static_target(&mut self, t: &HExpr) -> Option<(usize, Vec<DSel>)> {
+        let (b, steps) = match &t.kind {
+            HExprKind::Obj(_) => return self.target_path(t),
+            HExprKind::Field(b, i) => {
+                let (s, mut path) = self.static_target(b)?;
+                path.push(DSel::Field(*i));
+                return Some((s, path));
+            }
+            HExprKind::Index(b, idx) => {
+                let mut steps = Vec::new();
+                for (k, x) in idx.iter().enumerate() {
+                    let bounds = if k == 0 {
+                        self.shape(b)
+                    } else {
+                        self.static_dim(b.ty, k).and_then(|r| {
+                            Some((r.left.as_i64()?, r.dir, r.right.as_i64()?))
+                        })
+                    };
+                    let i = self.eval_env(x).and_then(|v| v.as_i64());
+                    steps.push(match (i, bounds) {
+                        (Some(i), Some(bnd)) => Some((static_offset(i, 1, bnd)?, 1)),
+                        _ => None,
+                    });
+                }
+                (b, steps)
+            }
+            HExprKind::Slice(b, r) => {
+                let step = match (self.range_bounds(r), self.shape(b)) {
+                    (Some(sr), Some(bnd)) => {
+                        let n = super::packed::bounds_len(sr);
+                        Some((static_offset(sr.0, n, bnd)?, n))
+                    }
+                    _ => None,
+                };
+                (b, vec![step])
+            }
+            _ => return None,
+        };
+        let (s, mut path) = self.static_target(b)?;
+        // Within a slice: offsets from the slice's start.
+        let start = match path.last() {
+            Some(DSel::Slice(_, _, v)) => {
+                let v = v.map(|(o, _)| o);
+                path.pop();
+                v
+            }
+            _ => Some(0),
+        };
+        let is_slice = matches!(t.kind, HExprKind::Slice(..));
+        for (k, step) in steps.into_iter().enumerate() {
+            let step = if k == 0 {
+                step.zip(start).map(|((o, n), st)| (o + st, n))
+            } else {
+                step
+            };
+            path.push(if is_slice {
+                DSel::Slice(String::new(), String::new(), step)
+            } else {
+                DSel::Elem(String::new(), step.map(|(o, _)| o))
+            });
+        }
+        Some((s, path))
     }
 
     /// `s <= force v` / `s <= release` (§10.5.2.1): a request applied in
