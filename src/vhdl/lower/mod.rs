@@ -2508,6 +2508,24 @@ impl<'a> Lw<'a> {
                         call
                     }
                 }
+                // An array subtype whose bounds are not static (§16.2.3):
+                // `subtype t is std_logic_vector(x'range)` of a parameter.
+                "left" | "right" | "high" | "low" | "length" | "ascending"
+                    if param.is_none()
+                        && self.ndims(*t) == 1
+                        && let Some((l, r, dn)) = self.dim_bounds(*t, 0) =>
+                {
+                    match name {
+                        "left" => format!("longint'({l})"),
+                        "right" => format!("longint'({r})"),
+                        "high" => format!("(({dn}) ? longint'({l}) : longint'({r}))"),
+                        "low" => format!("(({dn}) ? longint'({r}) : longint'({l}))"),
+                        "ascending" => format!("!({dn})"),
+                        _ => format!(
+                            "(({dn}) ? (({l}) < ({r}) ? 64'sd0 : longint'({l}) - longint'({r}) + 64'sd1) : (({r}) < ({l}) ? 64'sd0 : longint'({r}) - longint'({l}) + 64'sd1))"
+                        ),
+                    }
+                }
                 _ => {
                     self.err(
                         &h.loc,
@@ -4125,6 +4143,11 @@ impl<'a> Lw<'a> {
             let d = self.default_value(target.ty, &target.loc);
             let (f, l, _) = self.file_line(&v.loc);
             return format!("{}_conv({}, {}, {}, {})", name, d, x, sv_string(&f), l);
+        }
+        // A packed value (`std_logic_vector(to_unsigned(1, 8))`) of an object
+        // that takes its bounds from the value (§5.3.2.2) becomes a struct.
+        if let Repr::Arr(..) = tr {
+            return self.ex_as(v, &tr);
         }
         let x = self.ex(v);
         if self.d.is_integer(target.ty) {

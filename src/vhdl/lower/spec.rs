@@ -226,9 +226,7 @@ impl<'a> Lw<'a> {
             let pt = self.d.objects[*p].ty;
             let loc = a.loc.clone();
             if self.ndims(pt) == 1 && self.static_bounds(pt).is_none() {
-                if let Repr::Pk(..) = self.erepr(a)
-                    && let Some(b) = self.shape(a)
-                {
+                if let Some(b) = self.packed_shape(a) {
                     env.bounds.insert(*p, b);
                     useful = true;
                 }

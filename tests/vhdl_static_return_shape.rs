@@ -90,3 +90,26 @@ fn equal_length_slices_with_different_bounds_keep_their_range() {
     );
     assert!(!lowered(&src).contains("_two_s"));
 }
+
+/// A long chain of an overloaded operator (`x xor x xor ...`, §9.2.2) is
+/// specialised once per operator. Asking for the representation and then the
+/// bounds of the nested call doubled the work with each one, so that this
+/// chain never finished.
+#[test]
+fn a_long_operator_chain_is_lowered_in_linear_time() {
+    let src = format!(
+        r#"
+library ieee;
+use ieee.std_logic_1164.all;
+entity t is end;
+architecture a of t is
+  signal x, s : std_logic_vector(3 downto 0);
+begin
+  s <= x{};
+end architecture;
+"#,
+        " xor x".repeat(48)
+    );
+    let sv = lowered(&src);
+    assert!(sv.contains("vh_in_s"), "the operators are not packed:\n{sv}");
+}

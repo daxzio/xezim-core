@@ -643,6 +643,39 @@ impl<'a> Lw<'a> {
         }
     }
 
+    /// The bounds of an expression that `erepr` packs. Both `erepr` and
+    /// `shape` specialise a call, so asking them in turn at every level of a
+    /// chain of operators (`a xor b xor c`, §9.2.2) doubles the work with each
+    /// operator: here a call is specialised once.
+    pub(super) fn packed_shape(&mut self, h: &HExpr) -> Option<Bounds> {
+        match &h.kind {
+            HExprKind::Qualified(x) => {
+                if let Some(b) = self.packed_shape(x) {
+                    return Some(b);
+                }
+            }
+            HExprKind::Convert(x) if self.ndims(h.ty) == 1 && !self.constrained_dim0(h.ty) => {
+                return self.packed_shape(x);
+            }
+            HExprKind::Call(s, args) if self.d.subprograms[*s].builtin.is_none() => {
+                let (ret, bounds) = match self.try_specialise(*s, args) {
+                    Some(k) => (self.pspecs[k].ret.clone(), self.pspecs[k].ret_bounds),
+                    None => (None, None),
+                };
+                let ret = ret.unwrap_or_else(|| self.repr(h.ty, &h.loc));
+                if !matches!(ret, Repr::Pk(..)) {
+                    return None;
+                }
+                return bounds.or_else(|| self.type_bounds(h.ty));
+            }
+            _ => {}
+        }
+        match self.erepr(h) {
+            Repr::Pk(..) => self.shape(h),
+            _ => None,
+        }
+    }
+
     /// Packed when the expression's bounds are static and its element
     /// packs, else the struct of its type.
     pub(super) fn shape_repr(&mut self, h: &HExpr) -> Repr {
