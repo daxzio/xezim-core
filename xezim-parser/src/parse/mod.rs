@@ -210,6 +210,7 @@ impl<'a> Parser<'a> {
     }
 
     pub fn new(tokens: TokenStream<'a>) -> Self {
+        crate::escaped_names::record(&tokens);
         crate::record_reference_census(&tokens);
         let tokens = Self::join_one_step(tokens);
         let (tokens, default_net_types) = Self::take_default_net_types(tokens);

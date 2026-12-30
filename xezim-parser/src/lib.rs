@@ -21,6 +21,7 @@
 
 pub mod ast;
 pub mod diagnostics;
+pub mod escaped_names;
 pub mod lexer;
 pub mod parse;
 pub mod preprocessor;
@@ -143,8 +144,10 @@ pub fn record_reference_census(tokens: &lexer::TokenStream<'_>) {
     if census.dpi {
         return;
     }
-    fn bare(t: &str) -> &str {
-        t.strip_prefix('\\').unwrap_or(t).trim_end()
+    // As the parser spells it (`escaped_names`), since that is what the
+    // elaborator looks up.
+    fn bare(t: &str) -> std::borrow::Cow<'_, str> {
+        escaped_names::identifier_name(t.trim_end())
     }
     // Enclosing regions for `unit_idents`: design units (module, interface,
     // program, checker, primitive, config) versus classes and packages.
@@ -210,7 +213,7 @@ pub fn record_reference_census(tokens: &lexer::TokenStream<'_>) {
                 if unit_level {
                     let text = tokens.text(tok);
                     let n = bare(&text);
-                    if !census.unit_idents.contains(n) {
+                    if !census.unit_idents.contains(n.as_ref()) {
                         census.unit_idents.insert(n.to_string());
                     }
                 }
@@ -235,7 +238,7 @@ pub fn record_reference_census(tokens: &lexer::TokenStream<'_>) {
                         || crate::lexer::scanner::is_legacy_name_keyword(&text)
                     {
                         let n = bare(&text);
-                        if !census.dotted.contains(n) {
+                        if !census.dotted.contains(n.as_ref()) {
                             census.dotted.insert(n.to_string());
                         }
                     }

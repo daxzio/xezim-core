@@ -301,7 +301,7 @@ impl<'a> Parser<'a> {
                 // same identifier as the nonescaped spelling (`cpu3`). Strip the
                 // leading backslash so both forms resolve to one symbol.
                 let text = self.token_text(tok);
-                let name = text.strip_prefix('\\').unwrap_or(&text).to_string();
+                let name = crate::escaped_names::identifier_name(&text).into_owned();
                 Identifier { name, span }
             }
             TokenKind::Identifier => {

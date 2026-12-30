@@ -1781,6 +1781,18 @@ fn parse_and_elaborate_multi_traced(
     let file_count = pre
         .as_ref()
         .map_or_else(|| sources.map_or(0, |s| s.len()), |p| p.texts.len());
+    // §5.6.1: which escaped names clash with a path is settled before any file
+    // is parsed; a connection may be read before the port it names.
+    sv_parser::escaped_names::clear();
+    for i in 0..file_count {
+        let text = match pre.as_ref() {
+            Some(p) => p.texts.get(i),
+            None => sources.and_then(|s| s.get(i)),
+        };
+        if let Some(text) = text {
+            sv_parser::escaped_names::scan_source(text, source_files.get(i).map(String::as_str));
+        }
+    }
     let pre_orig_lines = pre
         .as_mut()
         .map(|p| std::mem::take(&mut p.source_orig_lines));
