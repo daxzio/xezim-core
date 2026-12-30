@@ -55,12 +55,12 @@ pub const COMMON: &str = r#"
     $__vh_fail;
   endfunction
   // A value outside its subtype's range (§14.7.3.1 checks).
-  function automatic longint vh_chk(longint v, longint lo, longint hi, string file, int line);
-    if (v < lo || v > hi) vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+  function automatic longint vh_chk(longint v, longint lo, longint hi, int file, int line);
+    if (v < lo || v > hi) vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
     return v;
   endfunction
-  function automatic real vh_chk_r(real v, real lo, real hi, string file, int line);
-    if (v < lo || v > hi) vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+  function automatic real vh_chk_r(real v, real lo, real hi, int file, int line);
+    if (v < lo || v > hi) vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
     return v;
   endfunction
   // ---- STD.ENV services of the operating system ($__vh_os, xezim's
@@ -102,11 +102,11 @@ pub const COMMON: &str = r#"
     return i > j ? "" : s.substr(i, j);
   endfunction
   // Text that is no value of the type: GHDL's bound check failure.
-  function automatic void vh_vbad(string file, int line);
-    vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+  function automatic void vh_vbad(int file, int line);
+    vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
   endfunction
   // An integer literal (§15.5): decimal or based, with an exponent.
-  function automatic longint vh_vint(string s0, string file, int line);
+  function automatic longint vh_vint(string s0, int file, int line);
     string s;
     longint v, base, d, e;
     int i, n, c;
@@ -174,7 +174,7 @@ pub const COMMON: &str = r#"
     return neg ? -v : v;
   endfunction
   // A real (or integer) literal.
-  function automatic real vh_vreal(string s0, string file, int line);
+  function automatic real vh_vreal(string s0, int file, int line);
     string s, t;
     int c;
     s = vh_vtrim(s0);
@@ -277,21 +277,21 @@ pub const COMMON: &str = r#"
     return n < 0 ? 0 : n;
   endfunction
   // A designated object: the access value must not be null.
-  function automatic longint vh_nn(longint p, string file, int line);
-    if (p == 0) vh_fatal($sformatf("NULL access dereferenced at %s:%0d", file, line));
+  function automatic longint vh_nn(longint p, int file, int line);
+    if (p == 0) vh_fatal($sformatf("NULL access dereferenced at %s:%0d", vh_file(file), line));
     return p;
   endfunction
   // An array index → storage offset (0-based from 'left), checked.
-  function automatic longint vh_ix(longint i, longint l, longint r, bit dn, string file, int line);
+  function automatic longint vh_ix(longint i, longint l, longint r, bit dn, int file, int line);
     if (dn ? (i > l || i < r) : (i < l || i > r)) begin
-      vh_fatal($sformatf("index (%0d) out of bounds (%0d %s %0d) at %s:%0d", i, l, dn ? "downto" : "to", r, file, line));
+      vh_fatal($sformatf("index (%0d) out of bounds (%0d %s %0d) at %s:%0d", i, l, dn ? "downto" : "to", r, vh_file(file), line));
       return 0;
     end
     return dn ? l - i : i - l;
   endfunction
   // A non-null slice left..right of an array l..r: the storage offset of
   // its left element, both ends checked (§8.5).
-  function automatic longint vh_ixs(longint left, longint right, longint l, longint r, bit dn, string file, int line);
+  function automatic longint vh_ixs(longint left, longint right, longint l, longint r, bit dn, int file, int line);
     longint off;
     off = vh_ix(left, l, r, dn, file, line);
     void'(vh_ix(right, l, r, dn, file, line));
@@ -354,19 +354,19 @@ pub const MATCHING: &str = r#"
     if (a == 1 || b == 1) return 1;
     return a < b ? 3 : 2;
   endfunction
-  function automatic byte unsigned vh_ul_meq_arr(vh_a_u8 x, vh_a_u8 y, string file, int line);
+  function automatic byte unsigned vh_ul_meq_arr(vh_a_u8 x, vh_a_u8 y, int file, int line);
     byte unsigned r;
     if (x.d.size() != y.d.size()) begin
-      vh_fatal($sformatf("length mismatch at %s:%0d", file, line));
+      vh_fatal($sformatf("length mismatch at %s:%0d", vh_file(file), line));
       return 1;
     end
     r = 3;
     for (int i = 0; i < x.d.size(); i++) r = vh_ul_and(r, vh_ul_meq(x.d[i], y.d[i]));
     return r;
   endfunction
-  function automatic byte unsigned vh_bit_meq_arr(vh_a_u8 x, vh_a_u8 y, string file, int line);
+  function automatic byte unsigned vh_bit_meq_arr(vh_a_u8 x, vh_a_u8 y, int file, int line);
     if (x.d.size() != y.d.size()) begin
-      vh_fatal($sformatf("length mismatch at %s:%0d", file, line));
+      vh_fatal($sformatf("length mismatch at %s:%0d", vh_file(file), line));
       return 0;
     end
     return vh_a_u8_eq(x, y);
@@ -417,13 +417,13 @@ pub const ARRAY_TEMPLATE: &str = r#"
   endfunction
   // v with the bounds l..r of a constrained subtype (conversion, initial
   // value): the lengths must match.
-  function automatic ARR ARR_rb(ARR v, longint l, longint r, bit dn, string file, int line);
+  function automatic ARR ARR_rb(ARR v, longint l, longint r, bit dn, int file, int line);
     ELEM t[];
     longint n;
     n = dn ? l - r + 1 : r - l + 1;
     if (n < 0) n = 0;
     if (n != v.d.size()) begin
-      vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+      vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
       return v;
     end
     t = v.d;
@@ -438,7 +438,7 @@ pub const ARRAY_TEMPLATE: &str = r#"
     return ARR_mk(l, r, dn, t);
   endfunction
   // Element i, checked (reads of an indexed call result).
-  function automatic ELEM ARR_at(ARR x, longint i, string file, int line);
+  function automatic ELEM ARR_at(ARR x, longint i, int file, int line);
     return x.d[vh_ix(i, x.l, x.r, x.dn, file, line)];
   endfunction
   // `x & y` (§9.2.5): the left operand's bounds and direction, unless it is
@@ -498,12 +498,12 @@ pub const ARRAY_TEMPLATE: &str = r#"
     return x.d.size() < y.d.size();
   endfunction
   // Slice x(left dir right) (§8.5), checked against x's bounds.
-  function automatic ARR ARR_slice(ARR x, longint left, longint right, bit dn, string file, int line);
+  function automatic ARR ARR_slice(ARR x, longint left, longint right, bit dn, int file, int line);
     ELEM t[];
     longint n, off;
     n = dn ? left - right + 1 : right - left + 1;
     if (n <= 0) return ARR_from(left, dn, t);
-    if (dn != x.dn) vh_fatal($sformatf("slice direction mismatch at %s:%0d", file, line));
+    if (dn != x.dn) vh_fatal($sformatf("slice direction mismatch at %s:%0d", vh_file(file), line));
     off = vh_ix(left, x.l, x.r, x.dn, file, line);
     void'(vh_ix(right, x.l, x.r, x.dn, file, line));
     t = new[n];
@@ -512,10 +512,10 @@ pub const ARRAY_TEMPLATE: &str = r#"
   endfunction
   // Assign v to a target with bounds of `tgt` (§10.6.2.1): lengths must
   // match; the target keeps its bounds.
-  function automatic ARR ARR_conv(ARR tgt, ARR v, string file, int line);
+  function automatic ARR ARR_conv(ARR tgt, ARR v, int file, int line);
     ELEM t[];
     if (tgt.d.size() != v.d.size()) begin
-      vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+      vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
       return tgt;
     end
     // Through a local: a struct formal's member passed on directly
@@ -524,11 +524,11 @@ pub const ARRAY_TEMPLATE: &str = r#"
     return ARR_from(tgt.l, tgt.dn, t);
   endfunction
   // Write v into elements of x from offset `off` (slice assignment).
-  function automatic ARR ARR_put(ARR x, longint off, ARR v, string file, int line);
+  function automatic ARR ARR_put(ARR x, longint off, ARR v, int file, int line);
     ELEM t[];
     t = x.d;
     if (off < 0 || off + v.d.size() > t.size()) begin
-      vh_fatal($sformatf("bound check failure at %s:%0d", file, line));
+      vh_fatal($sformatf("bound check failure at %s:%0d", vh_file(file), line));
       return x;
     end
     for (int i = 0; i < v.d.size(); i++) t[off + i] = v.d[i];
@@ -544,10 +544,10 @@ pub const ARRAY_TEMPLATE: &str = r#"
 
 /// Element-wise logical operators for arrays of BIT/BOOLEAN codes (§9.2.2).
 pub const LOGIC_TEMPLATE: &str = r#"
-  function automatic ARR ARR_lop(ARR x, ARR y, int op, string file, int line);
+  function automatic ARR ARR_lop(ARR x, ARR y, int op, int file, int line);
     ELEM t[];
     if (x.d.size() != y.d.size()) begin
-      vh_fatal($sformatf("length mismatch at %s:%0d", file, line));
+      vh_fatal($sformatf("length mismatch at %s:%0d", vh_file(file), line));
       return x;
     end
     t = new[x.d.size()];

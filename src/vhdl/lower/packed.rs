@@ -813,18 +813,18 @@ impl<'a> Lw<'a> {
                     l,
                     r,
                     dn,
-                    sv_string(&f),
+                    f,
                     line
                 )
             }
             (Repr::Arr(name, _), Repr::Pk(w, n)) => {
                 let fname = self.fat_to_pk_fn(name, *w, *n);
-                format!("{}({}, {}, {})", fname, v, sv_string(&f), line)
+                format!("{}({}, {}, {})", fname, v, f, line)
             }
             (Repr::Pk(w1, _), Repr::Pk(w2, n2)) if w1 == w2 => {
                 // Lengths differ: a bound check failure where it is used.
                 let fname = self.pk_fail_fn(*w2, *n2);
-                format!("{}({}, {})", fname, sv_string(&f), line)
+                format!("{}({}, {})", fname, f, line)
             }
             _ => {
                 self.err(
@@ -848,7 +848,7 @@ impl<'a> Lw<'a> {
             let elem = self.arr_elem_sv(name);
             let _ = write!(
                 self.type_defs,
-                "  function automatic {name} {f}(bit [{hi}:0] vh_v, longint vh_l, longint vh_r, bit vh_dn, string file, int line);\n    {elem} vh_t[];\n    if (vh_len(vh_l, vh_r, vh_dn) != {n}) vh_fatal($sformatf(\"bound check failure at %s:%0d\", file, line));\n    vh_t = new[{n}];\n    for (int vh_i = 0; vh_i < {n}; vh_i++) vh_t[vh_i] = vh_v[{w} * ({m} - vh_i) +: {w}];\n    return {name}_mk(vh_l, vh_r, vh_dn, vh_t);\n  endfunction\n",
+                "  function automatic {name} {f}(bit [{hi}:0] vh_v, longint vh_l, longint vh_r, bit vh_dn, int file, int line);\n    {elem} vh_t[];\n    if (vh_len(vh_l, vh_r, vh_dn) != {n}) vh_fatal($sformatf(\"bound check failure at %s:%0d\", vh_file(file), line));\n    vh_t = new[{n}];\n    for (int vh_i = 0; vh_i < {n}; vh_i++) vh_t[vh_i] = vh_v[{w} * ({m} - vh_i) +: {w}];\n    return {name}_mk(vh_l, vh_r, vh_dn, vh_t);\n  endfunction\n",
                 name = name,
                 f = fname,
                 hi = w as i64 * n - 1,
@@ -867,7 +867,7 @@ impl<'a> Lw<'a> {
         if self.pk_fns.insert(fname.clone()) {
             let _ = write!(
                 self.type_defs,
-                "  function automatic bit [{hi}:0] {f}({name} vh_a, string file, int line);\n    bit [{hi}:0] vh_v;\n    if (vh_a.d.size() != {n}) begin vh_fatal($sformatf(\"bound check failure at %s:%0d\", file, line)); return vh_v; end\n    for (int vh_i = 0; vh_i < {n}; vh_i++) vh_v[{w} * ({m} - vh_i) +: {w}] = vh_a.d[vh_i];\n    return vh_v;\n  endfunction\n",
+                "  function automatic bit [{hi}:0] {f}({name} vh_a, int file, int line);\n    bit [{hi}:0] vh_v;\n    if (vh_a.d.size() != {n}) begin vh_fatal($sformatf(\"bound check failure at %s:%0d\", vh_file(file), line)); return vh_v; end\n    for (int vh_i = 0; vh_i < {n}; vh_i++) vh_v[{w} * ({m} - vh_i) +: {w}] = vh_a.d[vh_i];\n    return vh_v;\n  endfunction\n",
                 name = name,
                 f = fname,
                 hi = w as i64 * n - 1,
@@ -885,7 +885,7 @@ impl<'a> Lw<'a> {
         if self.pk_fns.insert(fname.clone()) {
             let _ = write!(
                 self.type_defs,
-                "  function automatic bit [{hi}:0] {f}(string file, int line);\n    vh_fatal($sformatf(\"bound check failure at %s:%0d\", file, line));\n    return 0;\n  endfunction\n",
+                "  function automatic bit [{hi}:0] {f}(int file, int line);\n    vh_fatal($sformatf(\"bound check failure at %s:%0d\", vh_file(file), line));\n    return 0;\n  endfunction\n",
                 f = fname,
                 hi = w as i64 * n - 1
             );
@@ -1062,7 +1062,7 @@ impl<'a> Lw<'a> {
             ls,
             rs,
             dn,
-            sv_string(&f),
+            f,
             line
         )
     }

@@ -117,7 +117,7 @@ impl<'a> Lw<'a> {
         let (f, line, _) = self.file_line(&h.loc);
         Some(format!(
             "vh_ixs({left}, {right}, {bl}, {br}, {dn}, {}, {line})",
-            sv_string(&f)
+            f
         ))
     }
 

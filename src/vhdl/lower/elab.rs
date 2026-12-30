@@ -1239,7 +1239,7 @@ impl<'a> Lw<'a> {
                             "    vh_lv = {v};\n    if (vh_lv.d.size() != {len}) vh_fatal($sformatf(\"bound check failure at %s:%0d\", {f}, {line}));\n    else for (int j = 0; j < {len}; j++) {dst}{sel}.d[{k} + j] = vh_lv.d[j];\n",
                             v = v,
                             len = len,
-                            f = sv_string(&f),
+                            f = self.file_sv(f),
                             line = line,
                             dst = dst,
                             sel = sel,
@@ -2359,7 +2359,7 @@ impl<'a> Lw<'a> {
                             pad,
                             tmp,
                             n,
-                            sv_string(&f),
+                            self.file_sv(f),
                             line
                         );
                     }
@@ -2914,6 +2914,7 @@ impl<'a> Lw<'a> {
             let _ = writeln!(m, "  bit vh_dirty{g}, vh_live{g};");
         }
         m.push_str(super::runtime::COMMON);
+        m.push_str(&self.file_fn());
         // The STRING heap (TEXTIO lines).
         if self.textio {
             let st = self.d.std.string;
@@ -4328,7 +4329,7 @@ impl<'a> Lw<'a> {
                 l,
                 r,
                 dn,
-                sv_string(&f),
+                f,
                 line
             );
         }

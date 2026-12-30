@@ -480,11 +480,29 @@ impl<'a> Lw<'a> {
         crate::log_eprintln(&format!("{}:{}:{}: warning: VHDL: {}", f, l, c, msg.into()));
     }
 
-    fn file_line(&self, loc: &Loc) -> (String, usize, usize) {
-        // Paths as given on the command line (GHDL prints them so).
-        let f = &self.d.files[loc.file];
-        let (l, c) = f.line_col(loc.span.start);
-        (f.path.clone(), l, c)
+    /// The file of `loc` as a number (its name: `vh_file`, for messages),
+    /// line and column.
+    fn file_line(&self, loc: &Loc) -> (usize, usize, usize) {
+        let (l, c) = self.d.files[loc.file].line_col(loc.span.start);
+        (loc.file, l, c)
+    }
+
+    /// The path of file `file` as an SV string: as given on the command
+    /// line (GHDL prints them so).
+    fn file_sv(&self, file: usize) -> String {
+        sv_string(&self.d.files[file].path)
+    }
+
+    /// The function giving a file's name. The run-time checks take the
+    /// number: a string argument keeps a function that may stop the
+    /// simulation from being compiled into its caller.
+    fn file_fn(&self) -> String {
+        let mut s = String::from("  // The name of a source file, for messages.\n  function automatic string vh_file(int f);\n    case (f)\n");
+        for i in 0..self.d.files.len() {
+            let _ = writeln!(s, "      {i}: return {};", self.file_sv(i));
+        }
+        s.push_str("      default: return \"\";\n    endcase\n  endfunction\n");
+        s
     }
 
     fn base(&self, t: TypeId) -> TypeId {
@@ -756,7 +774,7 @@ impl<'a> Lw<'a> {
                 if av.elems.len() as i64 != *n {
                     let f = self.pk_fail_fn(*w, *n);
                     let (file, line, _) = self.file_line(loc);
-                    return format!("{}({}, {})", f, sv_string(&file), line);
+                    return format!("{}({}, {})", f, file, line);
                 }
                 Self::pk_value(*w, av).unwrap_or_else(|| "0".into())
             }
@@ -1151,7 +1169,7 @@ impl<'a> Lw<'a> {
                                 call = true;
                             }
                             cur = if call {
-                                format!("{}_at({}, {}, {}, {})", name, cur, i, sv_string(&f), l)
+                                format!("{}_at({}, {}, {}, {})", name, cur, i, f, l)
                             } else if let Some(sb) = sb {
                                 let off = self.pk_off(&i, sb, &h.loc);
                                 format!("{}.d[{}]", cur, off)
@@ -1160,7 +1178,7 @@ impl<'a> Lw<'a> {
                                     "{c}.d[vh_ix({i}, {c}.l, {c}.r, {c}.dn, {f}, {l})]",
                                     c = cur,
                                     i = i,
-                                    f = sv_string(&f),
+                                    f = f,
                                     l = l
                                 )
                             };
@@ -1200,7 +1218,7 @@ impl<'a> Lw<'a> {
                         // Outside the array or against its direction: the
                         // bound check failure.
                         let fail = self.pk_fail_fn(w, len);
-                        return format!("{}({}, {})", fail, sv_string(&f), l);
+                        return format!("{}({}, {})", fail, f, l);
                     }
                 }
                 // Bounds known at run time: a slice of the struct.
@@ -1218,7 +1236,7 @@ impl<'a> Lw<'a> {
                     left,
                     right,
                     dn,
-                    sv_string(&f),
+                    f,
                     l
                 )
             }
@@ -1254,7 +1272,7 @@ impl<'a> Lw<'a> {
                 let key = self.heap(p.ty, &h.loc);
                 let pv = self.ex(p);
                 let (f, l, _) = self.file_line(&h.loc);
-                format!("vh_heap_{}[vh_nn({}, {}, {})]", key, pv, sv_string(&f), l)
+                format!("vh_heap_{}[vh_nn({}, {}, {})]", key, pv, f, l)
             }
             HExprKind::New(v) => {
                 let key = self.heap(h.ty, &h.loc);
@@ -1326,7 +1344,7 @@ impl<'a> Lw<'a> {
                             l,
                             r,
                             dn,
-                            sv_string(&f),
+                            f,
                             line
                         );
                     }
@@ -1371,7 +1389,7 @@ impl<'a> Lw<'a> {
                     v,
                     self.scalar_lit(&Value::Int(lo), &Repr::I64),
                     self.scalar_lit(&Value::Int(hi), &Repr::I64),
-                    sv_string(&f),
+                    f,
                     l
                 )
             }
@@ -1812,7 +1830,7 @@ impl<'a> Lw<'a> {
                     x,
                     y,
                     code,
-                    sv_string(&f),
+                    f,
                     l
                 )
             }
@@ -1967,9 +1985,9 @@ impl<'a> Lw<'a> {
         if is_arr {
             let n = self.arr_name(t, loc);
             let eq = if std_ul {
-                format!("vh_ul_meq_arr({}, {}, {}, {})", x, y, sv_string(&f), l)
+                format!("vh_ul_meq_arr({}, {}, {}, {})", x, y, f, l)
             } else {
-                format!("vh_bit_meq_arr({}, {}, {}, {})", x, y, sv_string(&f), l)
+                format!("vh_bit_meq_arr({}, {}, {}, {})", x, y, f, l)
             };
             let _ = n;
             return match (op, std_ul) {
@@ -2163,7 +2181,7 @@ impl<'a> Lw<'a> {
     }
 
     /// The SV function giving the value of type `t` a string denotes
-    /// (`'VALUE`, §16.2.2): `f(string s, string file, int line)`, an array
+    /// (`'VALUE`, §16.2.2): `f(string s, int file, int line)`, an array
     /// as its struct; text that is no such value fails as GHDL does.
     fn value_fn(&mut self, t: TypeId, loc: &Loc) -> String {
         let f = format!("vh_val{}", t);
@@ -2185,7 +2203,7 @@ impl<'a> Lw<'a> {
             self.repr(t, loc).sv()
         };
         let head = format!(
-            "  function automatic {} {}(string s, string file, int line);\n",
+            "  function automatic {} {}(string s, int file, int line);\n",
             ret, f
         );
         let body = match self.d.types[b].kind.clone() {
@@ -2376,7 +2394,7 @@ impl<'a> Lw<'a> {
                     };
                     let _ = writeln!(
                         self.lit_items,
-                        "  function automatic {name} {fk}(string s, string file, int line);\n    string p[$];\n    string x;\n    {et} t[];\n    {split}{check}) begin\n      vh_vbad(file, line);\n      return {name}_from(64'sd0, 0, t);\n    end\n    t = new[p.size()];\n    foreach (p[i]) t[i] = {ev};\n    return {name}_from({left}, {dn}, t);\n  endfunction",
+                        "  function automatic {name} {fk}(string s, int file, int line);\n    string p[$];\n    string x;\n    {et} t[];\n    {split}{check}) begin\n      vh_vbad(file, line);\n      return {name}_from(64'sd0, 0, t);\n    end\n    t = new[p.size()];\n    foreach (p[i]) t[i] = {ev};\n    return {name}_from({left}, {dn}, t);\n  endfunction",
                         name = name,
                         fk = fk,
                         et = er.sv(),
@@ -2552,7 +2570,7 @@ impl<'a> Lw<'a> {
                     let sv = self.ex_fat(x);
                     let (f, line, _) = self.file_line(&h.loc);
                     let func = self.value_fn(h.ty, &h.loc);
-                    let call = format!("{}(vh_sv({}), {}, {})", func, sv, sv_string(&f), line);
+                    let call = format!("{}(vh_sv({}), {}, {})", func, sv, f, line);
                     if self.ndims(h.ty) == 1 {
                         let fat = self.fat_repr(h.ty, &h.loc);
                         let to = self.erepr(h);
@@ -2774,7 +2792,7 @@ impl<'a> Lw<'a> {
         let (file, line, _) = self.file_line(&v.loc);
         let fatal = format!(
             "vh_fatal($sformatf(\"length mismatch in aggregate at %s:%0d\", {}, {}));",
-            sv_string(&file),
+            self.file_sv(file),
             line
         );
         let vlen = match self.erepr(v) {
@@ -2876,7 +2894,7 @@ impl<'a> Lw<'a> {
         let _ = writeln!(body, "if (vh_len({cl}, {cr}, {cdn}) != {len}) begin {fatal} end");
         let o = format!(
             "vh_ix({cdn} ? {cl} - vh_i : {cl} + vh_i, {bl}, {br}, {bdn}, {}, {line})",
-            sv_string(&file)
+            file
         );
         let _ = writeln!(
             body,
@@ -2958,7 +2976,7 @@ impl<'a> Lw<'a> {
                         l,
                         r,
                         dn,
-                        sv_string(&f),
+                        f,
                         line
                     );
                 }
@@ -3303,7 +3321,7 @@ impl<'a> Lw<'a> {
                                 "{c}.d[vh_ix({i}, {c}.l, {c}.r, {c}.dn, {f}, {l})]",
                                 c = cur,
                                 i = i,
-                                f = sv_string(&f),
+                                f = f,
                                 l = l
                             );
                             cr = *er;
@@ -3341,7 +3359,7 @@ impl<'a> Lw<'a> {
                         return format!(
                             "{}vh_fatal($sformatf(\"bound check failure at %s:%0d\", {}, {}));\n",
                             pad,
-                            sv_string(&f),
+                            self.file_sv(f),
                             l
                         );
                     }
@@ -3362,7 +3380,7 @@ impl<'a> Lw<'a> {
                         bl = bsv.0,
                         brr = bsv.1,
                         bdn = bsv.2,
-                        f = sv_string(&f),
+                        f = f,
                         l = l,
                         value = value
                     );
@@ -3377,7 +3395,7 @@ impl<'a> Lw<'a> {
                     base = base,
                     name = name,
                     left = left,
-                    f = sv_string(&f),
+                    f = f,
                     l = l,
                     value = value
                 )
@@ -3403,7 +3421,7 @@ impl<'a> Lw<'a> {
                 }
                 let tv = self.ex(target);
                 let (f, l, _) = self.file_line(&v.loc);
-                format!("{}_conv({}, {}, {}, {})", name, tv, x, sv_string(&f), l)
+                format!("{}_conv({}, {}, {}, {})", name, tv, x, f, l)
             }
             Repr::I32 | Repr::I64 if self.d.is_integer(t) => {
                 let x = self.ex(v);
@@ -3449,7 +3467,7 @@ impl<'a> Lw<'a> {
                 bl = bl,
                 br = br,
                 bdn = bdn,
-                f = sv_string(&f),
+                f = f,
                 l = l
             );
         }
@@ -3529,7 +3547,7 @@ impl<'a> Lw<'a> {
                 };
                 let call = format!(
                     "vh_report({}, {}, {}, {}, {}, {});",
-                    sv_string(&f),
+                    self.file_sv(f),
                     l,
                     c,
                     sev,
@@ -4200,7 +4218,7 @@ impl<'a> Lw<'a> {
                 bl,
                 br,
                 bdn,
-                sv_string(&f),
+                f,
                 l
             );
         }
@@ -4210,7 +4228,7 @@ impl<'a> Lw<'a> {
             let x = self.ex_as(v, &tr);
             let d = self.default_value(target.ty, &target.loc);
             let (f, l, _) = self.file_line(&v.loc);
-            return format!("{}_conv({}, {}, {}, {})", name, d, x, sv_string(&f), l);
+            return format!("{}_conv({}, {}, {}, {})", name, d, x, f, l);
         }
         let x = self.ex(v);
         if self.d.is_integer(target.ty) {

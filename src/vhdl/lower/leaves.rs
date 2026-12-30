@@ -1626,7 +1626,7 @@ impl<'a> Lw<'a> {
                         format!(
                             "vh_ix({}, {a}.l, {a}.r, {a}.dn, {}, {})",
                             i,
-                            sv_string(&f),
+                            f,
                             l,
                             a = arr
                         )
@@ -1671,7 +1671,7 @@ impl<'a> Lw<'a> {
                         format!(
                             "vh_ix({}, {b}.l, {b}.r, {b}.dn, {}, {})",
                             left,
-                            sv_string(&f),
+                            f,
                             l,
                             b = bv
                         )
