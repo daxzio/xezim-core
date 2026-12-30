@@ -262,6 +262,11 @@ impl<'a> Interp<'a> {
                 break;
             }
             let v = match &info.init {
+                // An access variable starts null and has no value here:
+                // only a call that reads it is not static.
+                None if matches!(d.types[d.base(info.ty)].kind, TypeKind::Access(..)) => {
+                    continue;
+                }
                 Some(e) => self.expr(e).and_then(|v| self.rebound(info.ty, v)),
                 None => self.default_of(info.ty),
             };
