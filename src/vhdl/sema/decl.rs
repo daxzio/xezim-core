@@ -260,6 +260,7 @@ impl Design {
                 let ports = self.interface_list(cr, &c.ports, IfaceKind::Port, &p);
                 self.components.push(super::ComponentInfo {
                     name: c.name.name.clone(),
+                    library: self.cur_lib.clone(),
                     generics,
                     ports,
                 });

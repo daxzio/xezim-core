@@ -263,6 +263,9 @@ pub struct EntityInfo {
 #[derive(Clone, Debug)]
 pub struct ComponentInfo {
     pub name: String,
+    /// The library of the design unit that declares it: the target
+    /// library of the default binding (§7.3.3).
+    pub library: String,
     pub generics: Vec<ObjId>,
     pub ports: Vec<ObjId>,
 }

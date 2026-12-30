@@ -354,20 +354,25 @@ impl Design {
                 Some(ast::EntityAspect::Configuration(cn)) => d.config_unit(bregion, &cn),
                 None => {
                     // The default binding: the entity of the component's name,
-                    // visible or in the working library (§7.3.3).
+                    // visible, in the working library or in the library of
+                    // the unit that declares the component (§7.3.3).
                     let lib = match d.lookup(r, &comp.name).first() {
                         Some(Sym::Entity(l, _)) => l.clone(),
                         _ => d.cur_lib.clone(),
                     };
-                    d.ensure_library(&lib);
-                    let is_entity = d
-                        .units
-                        .get(&lib)
-                        .and_then(|u| u.get(&comp.name))
-                        .cloned()
-                        .and_then(|s| d.unit_kind(&s));
-                    matches!(is_entity, Some(super::UnitKind::Entity))
-                        .then(|| (lib, comp.name.clone(), None, None))
+                    [lib, comp.library.clone()]
+                        .into_iter()
+                        .find(|lib| {
+                            d.ensure_library(lib);
+                            let is_entity = d
+                                .units
+                                .get(lib)
+                                .and_then(|u| u.get(&comp.name))
+                                .cloned()
+                                .and_then(|s| d.unit_kind(&s));
+                            matches!(is_entity, Some(super::UnitKind::Entity))
+                        })
+                        .map(|lib| (lib, comp.name.clone(), None, None))
                 }
             }
         });
